@@ -1,0 +1,22 @@
+{
+  "name": "pit-wall-rings",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Animated racing-themed hardware dashboard for an NZXT Kraken LCD (NZXT CAM Web Integration).",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "start": "npm run build && node server/server.mjs",
+    "serve": "node server/server.mjs",
+    "video": "node scripts/make-lcd-video.mjs"
+  },
+  "devDependencies": {
+    "@nzxt/web-integrations-types": "^0.4.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0"
+  },
+  "dependencies": {
+    "@fontsource/titillium-web": "^5.3.0"
+  }
+}

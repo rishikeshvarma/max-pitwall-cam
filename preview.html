@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>Pit Wall Rings: all screens</title>
+    <style>
+      body {
+        margin: 0;
+        padding: 24px;
+        background: #04060d;
+        color: #e8ecf8;
+        font: 14px/1.4 system-ui, sans-serif;
+      }
+      h1 {
+        margin: 0 0 4px;
+        font-size: 18px;
+      }
+      p {
+        margin: 0 0 20px;
+        color: #8d9ac4;
+      }
+      a {
+        color: #ffc906;
+      }
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: flex-end;
+        gap: 28px;
+      }
+      figure {
+        margin: 0;
+      }
+      figcaption {
+        margin-top: 8px;
+        color: #8d9ac4;
+      }
+      iframe {
+        display: block;
+        border: 0;
+        background: transparent;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Pit Wall Rings: all three Kraken screens</h1>
+    <p>
+      Simulated data at real pixel size. Settings from the <a href="./">settings page</a> apply to all three
+      live.
+    </p>
+    <div class="row">
+      <figure>
+        <iframe src="./?mock=1&size=240&shape=square" width="240" height="240" title="240 square"></iframe>
+        <figcaption>Kraken 240 &times; 240, square</figcaption>
+      </figure>
+      <figure>
+        <iframe src="./?mock=1&size=320&shape=circle" width="320" height="320" title="320 round"></iframe>
+        <figcaption>Kraken Z 320 &times; 320, round</figcaption>
+      </figure>
+      <figure>
+        <iframe src="./?mock=1&size=640&shape=circle" width="640" height="640" title="640 round"></iframe>
+        <figcaption>Kraken Elite 640 &times; 640, round</figcaption>
+      </figure>
+    </div>
+  </body>
+</html>

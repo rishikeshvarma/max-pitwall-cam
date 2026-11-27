@@ -1,0 +1,477 @@
+:root {
+  --navy: #0b1534;
+  --night: #03061a;
+  --red: #e10600;
+  --yellow: #ffc906;
+  --blue: #2f7bff;
+  --blue-hi: #6fa8ff;
+  --white: #ffffff;
+  --muted: #a3b4e6;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  min-height: 100%;
+}
+
+body {
+  background: #020308;
+  color: var(--white);
+  font-family: "Titillium Web", system-ui, sans-serif;
+}
+
+/* ------------------------------------------------------------ LCD view */
+
+body.lcd {
+  height: 100vh;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+}
+
+/* Inside CAM the viewport is the screen: no letterbox colour. */
+body.lcd.cam {
+  background: var(--night);
+}
+
+.stage {
+  position: relative;
+  flex: none;
+  max-width: 100%;
+  contain: layout paint style;
+  background: var(--night);
+}
+
+/* Browser preview of a round screen. */
+.stage.round {
+  clip-path: circle(50%);
+}
+
+.stage .bg-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.stage svg {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  user-select: none;
+}
+
+.stage text {
+  font-family: "Titillium Web", system-ui, sans-serif;
+  text-anchor: middle;
+}
+
+/* Elements rotated around the dial centre (viewBox origin). */
+.spin,
+.streak {
+  transform-box: view-box;
+  transform-origin: 0 0;
+}
+
+.plate {
+  opacity: 0;
+}
+
+/* Gauges: neon blue light bars, yellow above 70%, red above 90%. */
+.gauge {
+  --ring: var(--blue);
+}
+.gauge.warn {
+  --ring: var(--yellow);
+}
+.gauge.hot {
+  --ring: var(--red);
+}
+.gauge .rail {
+  fill: none;
+  stroke: var(--blue-hi);
+  opacity: 0.06;
+}
+.gauge .track {
+  fill: none;
+  stroke: var(--ring);
+  opacity: 0.22;
+}
+.gauge.nodata .track {
+  opacity: 0.1;
+}
+.gauge .glow {
+  fill: none;
+  stroke: var(--ring);
+  opacity: 0.22;
+}
+.gauge .fill {
+  fill: none;
+  stroke: var(--ring);
+  stroke-linecap: butt;
+}
+.gauge .head-glow {
+  fill: var(--ring);
+  opacity: 0.5;
+}
+.gauge .head-dot {
+  fill: var(--white);
+}
+
+.chequer rect {
+  fill: var(--white);
+  opacity: 0.55;
+}
+
+.energy-rail {
+  fill: none;
+  stroke: var(--yellow);
+  opacity: 0.14;
+}
+
+/* Shift lights */
+.rev {
+  opacity: 0.15;
+}
+.rev-y {
+  fill: var(--yellow);
+}
+.rev-r {
+  fill: var(--red);
+}
+.rev-b {
+  fill: var(--blue-hi);
+}
+
+/* Readouts */
+.val {
+  font-weight: 700;
+  fill: var(--white);
+  letter-spacing: -0.01em;
+}
+.val .unit {
+  font-weight: 600;
+  fill: var(--muted);
+}
+.val.warn,
+.val.warn .unit {
+  fill: var(--yellow);
+}
+.val.hot,
+.val.hot .unit {
+  fill: var(--red);
+}
+.lab {
+  font-weight: 600;
+  fill: var(--muted);
+  letter-spacing: 0.04em;
+}
+.lab .pct {
+  fill: var(--white);
+}
+
+/* Centre carousel */
+.race-number text,
+.title .t2,
+.title .t2s {
+  font-weight: 700;
+  font-style: italic;
+  letter-spacing: -0.02em;
+}
+.num-shadow,
+.title .t2s {
+  fill: var(--red);
+}
+.num-main,
+.title .t2 {
+  fill: var(--white);
+}
+.title .t1 {
+  font-weight: 600;
+  fill: var(--yellow);
+  letter-spacing: 0.12em;
+}
+
+/* ------------------------------------------------------------ settings page */
+
+body.settings-page {
+  background:
+    radial-gradient(1200px 600px at 20% -10%, #1a2c6b 0%, transparent 60%),
+    radial-gradient(900px 500px at 110% 20%, rgba(47, 123, 255, 0.18) 0%, transparent 60%),
+    var(--night);
+  min-height: 100vh;
+}
+
+.settings {
+  max-width: 1160px;
+  margin: 0 auto;
+  padding: 24px 20px 40px;
+}
+
+.settings header h1 {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  font-size: 30px;
+  font-weight: 700;
+  font-style: italic;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.settings header .stripe {
+  width: 44px;
+  height: 14px;
+  background: linear-gradient(90deg, var(--blue) 0 34%, var(--red) 34% 67%, var(--yellow) 67% 100%);
+  transform: skewX(-20deg);
+}
+
+.settings header p {
+  margin: 4px 0 20px;
+  color: var(--muted);
+}
+
+.cols {
+  display: grid;
+  grid-template-columns: minmax(300px, 400px) 1fr;
+  gap: 20px;
+  align-items: start;
+}
+
+.stack {
+  display: grid;
+  gap: 20px;
+}
+
+@media (max-width: 780px) {
+  .cols {
+    grid-template-columns: 1fr;
+  }
+}
+
+.card {
+  background: rgba(19, 34, 87, 0.5);
+  border: 1px solid rgba(163, 180, 230, 0.18);
+  border-radius: 14px;
+  padding: 18px;
+}
+
+.card h2 {
+  margin: 18px 0 10px;
+  font-size: 16px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.card h2:first-child {
+  margin-top: 0;
+}
+
+.field {
+  display: block;
+  border: 0;
+  margin: 0 0 14px;
+  padding: 0;
+}
+
+.field legend,
+.field .legend {
+  display: block;
+  padding: 0;
+  margin-bottom: 6px;
+  font-weight: 600;
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.field.text input {
+  width: 100%;
+  font: inherit;
+  font-weight: 700;
+  font-size: 18px;
+  font-style: italic;
+  text-transform: uppercase;
+  color: var(--white);
+  background: rgba(3, 6, 26, 0.7);
+  border: 1px solid rgba(163, 180, 230, 0.3);
+  border-radius: 8px;
+  padding: 7px 10px;
+}
+.field.text input:focus {
+  outline: 2px solid var(--yellow);
+  outline-offset: 1px;
+}
+.field.text input::placeholder {
+  color: rgba(163, 180, 230, 0.45);
+  text-transform: none;
+  font-style: normal;
+  font-weight: 600;
+}
+
+.seg {
+  display: flex;
+  gap: 8px;
+}
+
+.seg label {
+  flex: 1;
+  cursor: pointer;
+}
+
+.seg input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.seg span {
+  display: block;
+  padding: 7px 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(163, 180, 230, 0.3);
+  text-align: center;
+  font-weight: 700;
+  font-size: 17px;
+  font-style: italic;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.seg input:checked + span {
+  background: var(--red);
+  border-color: var(--red);
+}
+
+.seg input:focus-visible + span {
+  outline: 2px solid var(--yellow);
+  outline-offset: 2px;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+button,
+select {
+  font: inherit;
+  font-weight: 600;
+  color: var(--white);
+  background: var(--night);
+  border: 1px solid rgba(163, 180, 230, 0.35);
+  border-radius: 8px;
+  padding: 6px 12px;
+  cursor: pointer;
+}
+
+button:hover:not(:disabled),
+select:hover {
+  border-color: var(--yellow);
+}
+
+button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.status {
+  color: var(--yellow);
+  font-weight: 600;
+}
+.status.error {
+  color: var(--red);
+}
+
+.hint {
+  margin: -4px 0 12px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.help p {
+  margin: 0 0 8px;
+  color: #d6dcf0;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.help .y {
+  color: var(--yellow);
+  font-weight: 700;
+}
+.help .r {
+  color: #ff4a3d;
+  font-weight: 700;
+}
+
+.files {
+  list-style: none;
+  margin: 0 0 10px;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+  font-size: 14px;
+}
+.files b {
+  display: inline-block;
+  width: 52px;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.muted {
+  color: var(--muted) !important;
+}
+
+code {
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 12.5px;
+  word-break: break-all;
+}
+
+.preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.preview-head h2 {
+  margin: 0;
+}
+
+.preview-frame {
+  display: grid;
+  place-items: center;
+  min-height: 360px;
+  margin: 14px 0 8px;
+  padding: 12px;
+  border-radius: 10px;
+  background: #010206;
+  overflow: hidden;
+}
+
+.preview-frame .stage {
+  height: auto !important;
+  aspect-ratio: 1;
+}
+
+.preview p {
+  margin: 0;
+  font-size: 13px;
+}
