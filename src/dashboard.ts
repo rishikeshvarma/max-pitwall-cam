@@ -448,7 +448,10 @@ export class Dashboard {
     if (elapsed < interval - 1) return;
     // Keep the cadence locked to the interval even when frames arrive late.
     this.lastFrame = now - (elapsed % interval);
-    this.render(now, Math.min(elapsed, 250) / 1000);
+    // Animations compare against times taken with performance.now() (data
+    // arrival, slide changes). The rAF timestamp can lag behind that clock,
+    // especially in off-screen renderers like CAM's, so use the same clock.
+    this.render(performance.now(), Math.min(elapsed, 250) / 1000);
   };
 
   private render(now: number, dt: number): void {
@@ -463,7 +466,7 @@ export class Dashboard {
       g.trackAngle = (g.trackAngle + TRACK_SPEED[key] * k * dt + 360) % 360;
       g.track.rotate(g.trackAngle);
       if (g.animating) {
-        const p = Math.min(1, (now - g.t0) / GAUGE_EASE_MS);
+        const p = clamp01((now - g.t0) / GAUGE_EASE_MS);
         const e = 1 - Math.pow(1 - p, 3);
         g.shown = g.from + (g.to - g.from) * e;
         if (p >= 1) g.animating = false;

@@ -2,7 +2,31 @@
   "name": "pit-wall-rings",
   "version": "1.0.0",
   "private": true,
-  "description": "Animated racing-themed hardware dashboard for an NZXT Kraken LCD (NZXT CAM Web Integration).",
+  "description": "Animated racing-themed hardware dashboard for NZXT Kraken LCDs (NZXT CAM Web Integration). Works on 240 square, 320 round and 640 round screens.",
+  "license": "MIT",
+  "homepage": "https://rishikeshvarma.github.io/max-pitwall-cam/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rishikeshvarma/max-pitwall-cam.git"
+  },
+  "bugs": {
+    "url": "https://github.com/rishikeshvarma/max-pitwall-cam/issues"
+  },
+  "keywords": [
+    "nzxt",
+    "nzxt-cam",
+    "kraken",
+    "kraken-elite",
+    "aio",
+    "lcd",
+    "web-integration",
+    "hardware-monitor",
+    "dashboard",
+    "f1"
+  ],
+  "engines": {
+    "node": ">=20.19"
+  },
   "type": "module",
   "scripts": {
     "dev": "vite",

@@ -19,8 +19,14 @@ export interface Env {
   params: URLSearchParams;
   /** ?kraken=1: CAM's LCD view. */
   isKraken: boolean;
-  /** ?mock=1: always use generated data. */
+  /** ?mock=1 (or ?demo=1): always use generated data. */
   forceMock: boolean;
+  /**
+   * ?demo=1: public demo. Generated data, default settings, and no requests to
+   * the local server (no shared settings, no personal media). Used for the
+   * README screenshots and the live demo link.
+   */
+  demo: boolean;
   /** window.nzxt.v1 existed when the page loaded (i.e. we are inside CAM). */
   hasNzxt: boolean;
   screen: ScreenInfo;
@@ -60,10 +66,12 @@ export function readEnv(): Env {
   const fpsParam = posNum(Number(params.get("fps")));
   const targetFps = clamp(Math.round(fpsParam ?? posNum(v1?.targetFps) ?? 30), 1, 60);
 
+  const demo = params.get("demo") === "1";
   return {
     params,
     isKraken: params.get("kraken") === "1",
-    forceMock: params.get("mock") === "1",
+    forceMock: demo || params.get("mock") === "1",
+    demo,
     hasNzxt: !!v1,
     screen: { width, height, shape, targetFps },
   };

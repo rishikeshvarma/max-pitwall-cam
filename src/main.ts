@@ -5,7 +5,7 @@ import "./styles.css";
 
 import { Dashboard } from "./dashboard";
 import { apiBase, camSnapshot, DataFeed, fetchPersonal, isLocalHost, readEnv, resolveScreen } from "./data";
-import { initSettingsPage, loadSettings, settingsHash, SettingsSync, type Settings } from "./settings";
+import { DEFAULT_SETTINGS, initSettingsPage, loadSettings, settingsHash, SettingsSync, type Settings } from "./settings";
 
 // Read window.nzxt.v1 (size, shape, fps) before anything else touches window.nzxt.
 const env = readEnv();
@@ -18,7 +18,8 @@ if (env.isKraken || env.forceMock) {
   // CAM captures the LCD from the top-left of the page: draw there, not centred.
   document.body.classList.toggle("kraken", lcdView);
 
-  let settings: Settings = loadSettings();
+  // The public demo never uses this browser's saved settings.
+  let settings: Settings = env.demo ? { ...DEFAULT_SETTINGS } : loadSettings();
   let screen = resolveScreen(env, settings.screen, lcdView);
   // Browser previews of round screens get a circular mask; the real LCD needs none.
   const round = () => !lcdView && screen.shape === "circle";
@@ -69,28 +70,30 @@ if (env.isKraken || env.forceMock) {
     if (++checks >= 20) window.clearInterval(early);
   }, 1000);
 
-  // Personal logo/photo/video: look now, and again whenever settings change,
-  // so new files in public/personal/ show up without restarting CAM.
-  const rescan = () => fetchPersonal().then((m) => dash.setMedia(m));
-  void rescan();
+  if (!env.demo) {
+    // Personal logo/photo/video: look now, and again whenever settings change,
+    // so new files in public/personal/ show up without restarting CAM.
+    const rescan = () => fetchPersonal().then((m) => dash.setMedia(m));
+    void rescan();
 
-  // Settings saved from any browser arrive here (pushed instantly, polled as a
-  // fallback). After `npm run build` the LCD reloads itself.
-  new SettingsSync(
-    settings,
-    (s) => {
-      settings = s;
-      dash.applySettings(s);
-      checkScreen();
-      report();
-      void rescan();
-    },
-    () => {
-      if (isLocalHost()) location.reload();
-    },
-  );
-  report();
-  window.setInterval(report, 5000);
+    // Settings saved from any browser arrive here (pushed instantly, polled as a
+    // fallback). After `npm run build` the LCD reloads itself.
+    new SettingsSync(
+      settings,
+      (s) => {
+        settings = s;
+        dash.applySettings(s);
+        checkScreen();
+        report();
+        void rescan();
+      },
+      () => {
+        if (isLocalHost()) location.reload();
+      },
+    );
+    report();
+    window.setInterval(report, 5000);
+  }
 
   const feed: DataFeed = new DataFeed({
     onStats: (s) => {

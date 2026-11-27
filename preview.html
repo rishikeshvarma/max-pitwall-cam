@@ -64,5 +64,13 @@
         <figcaption>Kraken Elite 640 &times; 640, round</figcaption>
       </figure>
     </div>
+    <script>
+      // Pass this page's query on to the screens, e.g. preview.html?demo=1.
+      if (location.search.length > 1) {
+        for (const frame of document.querySelectorAll("iframe")) {
+          frame.src += "&" + location.search.slice(1);
+        }
+      }
+    </script>
   </body>
 </html>

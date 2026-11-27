@@ -13,7 +13,7 @@
 
 import { createServer } from "node:http";
 import { execFile } from "node:child_process";
-import { createReadStream } from "node:fs";
+import { createReadStream, readFileSync } from "node:fs";
 import { readFile, rename, stat, writeFile } from "node:fs/promises";
 import { extname, join, resolve, sep } from "node:path";
 import { pipeline } from "node:stream/promises";
@@ -31,9 +31,18 @@ const PERSONAL = resolve(ROOT, "public", "personal");
 
 // Sites allowed to read this server from another origin, e.g. the dashboard
 // hosted on GitHub Pages pulling VRAM and personal media from this PC.
+// Default: the origin of "homepage" in package.json (your GitHub Pages URL).
 // Override with PITWALL_ORIGINS="https://a.example,https://b.example".
+function homepageOrigin() {
+  try {
+    const pkg = JSON.parse(readFileSync(resolve(ROOT, "package.json"), "utf8"));
+    return pkg.homepage ? new URL(pkg.homepage).origin : "";
+  } catch {
+    return "";
+  }
+}
 const ALLOWED_ORIGINS = new Set(
-  (process.env.PITWALL_ORIGINS ?? "https://rishikeshvarma.github.io")
+  (process.env.PITWALL_ORIGINS ?? homepageOrigin())
     .split(",")
     .map((s) => s.trim().replace(/\/+$/, ""))
     .filter(Boolean),
