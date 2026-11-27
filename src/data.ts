@@ -133,20 +133,69 @@ export function normalize(data: MonitoringData | undefined): Stats {
 
 // ---------------------------------------------------------------- NZXT hook
 
-export function installNzxtHook(env: Env, onData: (data: MonitoringData) => void): void {
-  // Keep width/height/shape/targetFps that CAM put there; only add our callback.
-  const existing = window.nzxt?.v1;
-  window.nzxt = {
-    ...window.nzxt,
-    v1: {
-      width: env.screen.width,
-      height: env.screen.height,
-      shape: env.screen.shape,
-      targetFps: env.screen.targetFps,
-      ...existing,
-      onMonitoringDataUpdate: onData,
-    },
+/**
+ * Registers the CAM callback. If CAM already created window.nzxt.v1, only the
+ * callback is added to that same object, so its width/height/shape/targetFps
+ * stay intact. If it hasn't yet, nothing else is written: made-up dimensions
+ * here could mask the real ones CAM fills in later.
+ */
+export function installNzxtHook(onData: (data: MonitoringData) => void): void {
+  const nzxt = (window.nzxt ??= {});
+  if (nzxt.v1) nzxt.v1.onMonitoringDataUpdate = onData;
+  else nzxt.v1 = { onMonitoringDataUpdate: onData } as NonNullable<typeof nzxt.v1>;
+}
+
+/** Screen info CAM has provided so far (it may arrive after the page loads). */
+export function camScreen(): Partial<ScreenInfo> | undefined {
+  const v1 = window.nzxt?.v1;
+  const width = posNum(v1?.width);
+  const height = posNum(v1?.height);
+  if (!width || !height) return undefined;
+  return {
+    width,
+    height,
+    shape: v1?.shape === "circle" || v1?.shape === "square" ? v1.shape : undefined,
+    targetFps: posNum(v1?.targetFps),
   };
+}
+
+/** Plain copy of window.nzxt.v1 for diagnostics (no functions). */
+export function camSnapshot(): Record<string, unknown> | null {
+  const v1 = window.nzxt?.v1;
+  if (!v1) return null;
+  return { width: v1.width, height: v1.height, shape: v1.shape, targetFps: v1.targetFps };
+}
+
+export type ScreenSetting = "auto" | "240" | "320" | "640";
+
+/**
+ * Which screen to draw for. Order: ?size= (testing) > the Screen setting >
+ * CAM's window.nzxt.v1 > the viewport (LCD view only) > 320.
+ */
+export function resolveScreen(
+  env: Env,
+  setting: ScreenSetting,
+  lcdView: boolean,
+): ScreenInfo & { source: "url" | "setting" | "cam" | "viewport" | "default" } {
+  const cam = camScreen();
+  const fps = clamp(Math.round(posNum(Number(env.params.get("fps"))) ?? cam?.targetFps ?? 30), 1, 60);
+  const shapeFor = (w: number): Shape => (w <= 240 ? "square" : "circle");
+  const shapeParam = env.params.get("shape");
+
+  if (env.params.get("size")) return { ...env.screen, targetFps: fps, source: "url" };
+  if (setting !== "auto") {
+    const s = Number(setting);
+    return { width: s, height: s, shape: shapeFor(s), targetFps: fps, source: "setting" };
+  }
+  if (cam?.width && cam.height) {
+    return { width: cam.width, height: cam.height, shape: cam.shape ?? shapeFor(cam.width), targetFps: fps, source: "cam" };
+  }
+  if (lcdView && window.innerWidth > 0 && window.innerHeight > 0) {
+    const s = Math.min(window.innerWidth, window.innerHeight);
+    const shape = shapeParam === "circle" || shapeParam === "square" ? shapeParam : shapeFor(s);
+    return { width: s, height: s, shape, targetFps: fps, source: "viewport" };
+  }
+  return { ...env.screen, targetFps: fps, source: "default" };
 }
 
 // ---------------------------------------------------------------- local helper
@@ -160,8 +209,12 @@ export const LOCAL_HELPER = "http://127.0.0.1:5175/";
  * helper, which supplies VRAM and personal media that a static host cannot.
  */
 export function apiBase(): string {
-  const local = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
-  return local ? new URL("./", location.href).href : LOCAL_HELPER;
+  return isLocalHost() ? new URL("./", location.href).href : LOCAL_HELPER;
+}
+
+/** The page itself is served from this PC (server.mjs or Vite), not a public host. */
+export function isLocalHost(): boolean {
+  return ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
 }
 
 // ---------------------------------------------------------------- VRAM polling
@@ -353,19 +406,17 @@ export class DataFeed {
   private readonly gen = new MockGenerator();
   private mockTimer: number | undefined;
   private stopVram: (() => void) | undefined;
-  private realSeen = false;
+  /** True once NZXT CAM itself has sent monitoring data. */
+  realSeen = false;
 
-  constructor(
-    private readonly env: Env,
-    private readonly sink: DataSink,
-  ) {}
+  constructor(private readonly sink: DataSink) {}
 
   start(mode: FeedMode, fallbackMockMs?: number): void {
     if (mode === "mock") {
       this.startMock();
       return;
     }
-    installNzxtHook(this.env, (data) => this.onReal(data));
+    installNzxtHook((data) => this.onReal(data));
     if (mode === "auto") {
       this.startMock();
     } else {

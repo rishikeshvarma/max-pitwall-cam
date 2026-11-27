@@ -9,7 +9,8 @@
     "build": "tsc && vite build",
     "start": "npm run build && node server/server.mjs",
     "serve": "node server/server.mjs",
-    "video": "node scripts/make-lcd-video.mjs"
+    "video": "node scripts/make-lcd-video.mjs",
+    "restart": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/restart-server.ps1"
   },
   "devDependencies": {
     "@nzxt/web-integrations-types": "^0.4.1",

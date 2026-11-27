@@ -9,3 +9,6 @@ Thumbs.db
 
 # Personal images and videos for local use only: never commit them.
 public/personal/
+# Saved dashboard settings (contains your driver/team text).
+settings.local.json
+settings.local.json.tmp

@@ -40,6 +40,20 @@ body.lcd.cam {
   background: var(--night);
 }
 
+/* LCD view (?kraken=1): CAM captures the screen from the page's top-left
+   corner, so draw exactly there at the screen's size. */
+body.lcd.kraken {
+  display: block;
+  /* Newer Chromium honours justify-items on block layout: undo the preview's centring. */
+  place-items: normal;
+  background: var(--night);
+}
+body.lcd.kraken .stage {
+  max-width: none;
+  margin: 0;
+  justify-self: start;
+}
+
 .stage {
   position: relative;
   flex: none;
@@ -354,6 +368,13 @@ body.settings-page {
   border-color: var(--red);
 }
 
+fieldset:disabled {
+  opacity: 0.38;
+}
+fieldset:disabled .seg label {
+  cursor: not-allowed;
+}
+
 .seg input:focus-visible + span {
   outline: 2px solid var(--yellow);
   outline-offset: 2px;
@@ -387,12 +408,56 @@ button:disabled {
   cursor: default;
 }
 
+.savebar {
+  position: sticky;
+  top: 8px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  margin-bottom: 20px;
+  padding: 12px 16px;
+  backdrop-filter: none;
+  background: rgba(10, 18, 52, 0.96);
+}
+
+button.primary {
+  background: var(--red);
+  border-color: var(--red);
+  font-size: 17px;
+  font-weight: 700;
+  font-style: italic;
+  padding: 8px 20px;
+}
+button.primary:hover {
+  border-color: var(--yellow);
+}
+button.primary.attention {
+  box-shadow: 0 0 0 3px var(--yellow);
+}
+
 .status {
-  color: var(--yellow);
   font-weight: 600;
+  color: var(--muted);
+}
+.status.ok {
+  color: #57e389;
+}
+.status.warn {
+  color: var(--yellow);
 }
 .status.error {
-  color: var(--red);
+  color: #ff5a4f;
+}
+
+.lcd-status {
+  margin-left: auto;
+  font-size: 13px;
+  color: var(--muted);
+}
+.lcd-status.online {
+  color: #57e389;
 }
 
 .hint {

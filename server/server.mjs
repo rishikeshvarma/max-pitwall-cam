@@ -5,11 +5,16 @@
 //   GET /api/vram      -> { name, usedMiB, totalMiB } or { error }  (nvidia-smi, cached 1 s)
 //   GET /api/personal  -> { logo, photo, video, files } found in public/personal/
 //   GET /personal/*    -> files from public/personal/ (streamed, with Range for video)
+//   GET /api/settings  -> { settings, build, lcd }   PUT /api/settings  { settings }
+//                         Dashboard settings shared by every browser (CAM keeps its
+//                         own localStorage, so this is how changes reach the LCD).
+//   PUT /api/lcd       <- the LCD page reports what it shows (GET returns the last report)
+//   GET /api/events    -> Server-Sent Events: "settings" and "lcd" pushed as they change
 
 import { createServer } from "node:http";
 import { execFile } from "node:child_process";
 import { createReadStream } from "node:fs";
-import { readFile, stat } from "node:fs/promises";
+import { readFile, rename, stat, writeFile } from "node:fs/promises";
 import { extname, join, resolve, sep } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
@@ -112,6 +117,164 @@ function getVram() {
     return vramCache;
   });
   return vramInFlight;
+}
+
+// ------------------------------------------------------------------ settings
+
+// Personal (driver/team text), so it lives in a gitignored file.
+const SETTINGS_FILE = resolve(ROOT, "settings.local.json");
+// Keep in step with `Settings` in src/settings.ts.
+const SETTINGS_KEYS = new Set([
+  "screen", "carNumber", "speed", "unit", "driverName", "teamName",
+  "video", "videoLevel", "showcaseEvery", "videoFit",
+]);
+let settingsCache = null;
+
+async function readSettings() {
+  if (settingsCache) return settingsCache;
+  try {
+    const parsed = JSON.parse(await readFile(SETTINGS_FILE, "utf8"));
+    settingsCache = parsed && typeof parsed === "object" ? cleanSettings(parsed) : {};
+  } catch {
+    settingsCache = {};
+  }
+  return settingsCache;
+}
+
+/** Known keys with short string values only; the page validates the values. */
+function cleanSettings(obj) {
+  const out = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (SETTINGS_KEYS.has(k) && typeof v === "string" && v.length <= 64) out[k] = v;
+  }
+  return out;
+}
+
+async function writeSettings(obj) {
+  const clean = cleanSettings(obj);
+  const tmp = SETTINGS_FILE + ".tmp";
+  await writeFile(tmp, JSON.stringify(clean, null, 2));
+  await rename(tmp, SETTINGS_FILE);
+  settingsCache = clean;
+  return clean;
+}
+
+/** Changes whenever dist/ is rebuilt; the LCD reloads itself when it sees a new value. */
+async function buildId() {
+  try {
+    return String(Math.round((await stat(join(DIST, "index.html"))).mtimeMs));
+  } catch {
+    return "";
+  }
+}
+
+function readBody(req, limit = 8192) {
+  return new Promise((done, fail) => {
+    let size = 0;
+    const chunks = [];
+    req.on("data", (c) => {
+      size += c.length;
+      if (size > limit) {
+        fail(new Error("too large"));
+        req.destroy();
+      } else chunks.push(c);
+    });
+    req.on("end", () => done(Buffer.concat(chunks).toString("utf8")));
+    req.on("error", fail);
+  });
+}
+
+async function readJsonBody(req, res) {
+  if (!String(req.headers["content-type"] ?? "").includes("application/json")) {
+    sendJson(res, 415, { error: "expected application/json" });
+    return undefined;
+  }
+  try {
+    return JSON.parse(await readBody(req));
+  } catch {
+    sendJson(res, 400, { error: "invalid JSON" });
+    return undefined;
+  }
+}
+
+async function handleSettings(req, res) {
+  if (req.method === "PUT") {
+    const body = await readJsonBody(req, res);
+    if (body === undefined) return;
+    const settings = await writeSettings(body?.settings ?? {});
+    const build = await buildId();
+    broadcast("settings", { settings, build });
+    return sendJson(res, 200, { settings, build });
+  }
+  return sendJson(res, 200, { settings: await readSettings(), build: await buildId(), lcd: lcdStatus() });
+}
+
+// ------------------------------------------------------------------ LCD status
+
+// The LCD page reports what it is showing every few seconds, so the settings
+// page can confirm "LCD updated" and say whether the LCD is online at all.
+let lcdReport = null;
+let lcdReportAt = 0;
+
+function lcdStatus() {
+  return lcdReport ? { ...lcdReport, ageMs: Date.now() - lcdReportAt } : null;
+}
+
+/** Keeps a small, known-shape copy of the report. */
+function cleanReport(r) {
+  const num = (v) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
+  const str = (v) => (typeof v === "string" ? v.slice(0, 32) : undefined);
+  const s = r?.screen ?? {};
+  const vp = r?.viewport ?? {};
+  const v1 = r?.v1 && typeof r.v1 === "object" ? r.v1 : null;
+  return {
+    hash: str(r?.hash),
+    screen: { width: num(s.width), height: num(s.height), shape: str(s.shape), source: str(s.source) },
+    viewport: { width: num(vp.width), height: num(vp.height), dpr: num(vp.dpr) },
+    v1: v1 && { width: num(v1.width), height: num(v1.height), shape: str(v1.shape), targetFps: num(v1.targetFps) },
+    realData: r?.realData === true,
+  };
+}
+
+async function handleLcd(req, res) {
+  if (req.method === "PUT") {
+    const body = await readJsonBody(req, res);
+    if (body === undefined) return;
+    const prevHash = lcdReport?.hash;
+    const wasOnline = lcdReport && Date.now() - lcdReportAt < 12_000;
+    lcdReport = cleanReport(body);
+    lcdReportAt = Date.now();
+    // Push only meaningful changes; heartbeats just refresh the timestamp.
+    if (!wasOnline || prevHash !== lcdReport.hash) broadcast("lcd", lcdStatus());
+    return send(res, 204);
+  }
+  return sendJson(res, 200, lcdStatus());
+}
+
+// ------------------------------------------------------------------ live events
+
+// Server-Sent Events: settings changes reach the LCD (and confirmations reach
+// the settings page) at once instead of on the next poll.
+const eventClients = new Set();
+
+function handleEvents(req, res) {
+  res.writeHead(200, {
+    "Content-Type": "text/event-stream",
+    "Cache-Control": "no-store",
+    Connection: "keep-alive",
+  });
+  res.write("retry: 3000\n\n");
+  eventClients.add(res);
+  const ping = setInterval(() => res.write(": ping\n\n"), 25_000);
+  req.on("close", () => {
+    clearInterval(ping);
+    eventClients.delete(res);
+  });
+}
+
+function broadcast(event, data) {
+  const msg = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+  for (const client of eventClients) client.write(msg);
 }
 
 // ------------------------------------------------------------------ HTTP
@@ -224,10 +387,19 @@ async function handle(req, res) {
     // CORS / private-network preflight.
     if (!cors["Access-Control-Allow-Origin"]) return send(res, 403, "Origin not allowed");
     return send(res, 204, undefined, {
-      "Access-Control-Allow-Methods": "GET, HEAD",
+      "Access-Control-Allow-Methods": "GET, HEAD, PUT",
       "Access-Control-Allow-Headers": req.headers["access-control-request-headers"] ?? "",
       "Access-Control-Max-Age": "600",
     });
+  }
+  if (pathname === "/api/settings" && (req.method === "GET" || req.method === "PUT")) {
+    return handleSettings(req, res);
+  }
+  if (pathname === "/api/lcd" && (req.method === "GET" || req.method === "PUT")) {
+    return handleLcd(req, res);
+  }
+  if (pathname === "/api/events" && req.method === "GET") {
+    return handleEvents(req, res);
   }
   if (req.method !== "GET" && req.method !== "HEAD") {
     return send(res, 405, "Method not allowed", { Allow: "GET, HEAD, OPTIONS" });

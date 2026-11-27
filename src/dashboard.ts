@@ -354,7 +354,10 @@ export class Dashboard {
   }
 
   applySettings(settings: Settings): void {
+    // A new video mode takes effect at once, even in the middle of a showcase.
+    const modeChanged = !!this.settings && settings.video !== this.settings.video;
     this.settings = settings;
+    if (modeChanged && this.phase === "video") this.endShowcase();
     this.speedMult = SPEED_MULT[settings.speed] ?? 1;
     for (const el of this.numberEls) if (el.textContent !== settings.carNumber) el.textContent = settings.carNumber;
     if (this.carNumberEl.textContent !== settings.carNumber) this.carNumberEl.textContent = settings.carNumber;
@@ -363,6 +366,18 @@ export class Dashboard {
     this.refreshSlides();
     this.syncVideo();
     this.renderStats();
+  }
+
+  /** Milliseconds until the next automatic showcase, or undefined if none is scheduled. */
+  nextShowcaseIn(): number | undefined {
+    if (this.videoMode() !== "showcase") return undefined;
+    if (this.phase === "video") return 0;
+    return Math.max(0, this.nextShowcase - performance.now());
+  }
+
+  /** True while the showcase video covers the screen. */
+  get showcasePlaying(): boolean {
+    return this.phase === "video";
   }
 
   /** Plays the video full screen once, then returns to the dashboard. */
@@ -554,11 +569,12 @@ export class Dashboard {
           this.playVideo();
         }
       } else {
-        // Showcase: play first as an intro, then every N minutes.
+        // Showcase: dashboard first, video full screen every N minutes.
+        // (The settings page's "Showcase" button plays it right away.)
         if (this.phase !== "video") {
           this.video.loop = false;
           this.video.pause();
-          if (changed) this.nextShowcase = performance.now() + 1500;
+          if (changed) this.nextShowcase = performance.now() + this.showcaseGapMs();
         }
       }
     }
@@ -588,12 +604,19 @@ export class Dashboard {
     if (videoTarget === 0 && this.videoAlpha === 0 && !this.video.paused) this.video.pause();
   }
 
-  private onVideoEnded = () => {
+  private showcaseGapMs(): number {
+    return Number(this.settings.showcaseEvery) * 60_000;
+  }
+
+  /** Back to the dashboard; the next automatic showcase is a full interval away. */
+  private endShowcase(): void {
     if (this.phase !== "video") return;
     this.phase = "dash";
-    this.nextShowcase = performance.now() + Number(this.settings.showcaseEvery) * 60_000;
+    this.nextShowcase = performance.now() + this.showcaseGapMs();
     this.syncVideo();
-  };
+  }
+
+  private onVideoEnded = () => this.endShowcase();
 
   private onVideoError = () => {
     if (!this.video.getAttribute("src")) return; // our own unload

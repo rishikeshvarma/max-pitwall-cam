@@ -55,10 +55,30 @@ Then in **NZXT CAM**:
 4. Enter the URL `http://localhost:5175` and click the **arrow** to load it.
 5. If CAM rejects `localhost`, use `http://127.0.0.1:5175` instead.
 
-CAM shows the settings page (car number 1 / 3 / 33, animation speed, °C / °F, driver and team
-text, video mode) and loads `?kraken=1` for the LCD itself. Settings are saved in
-`localStorage` and the LCD picks them up live. Note that CAM keeps its own storage: settings
-you change in a normal browser tab do not reach CAM, so set them in CAM's settings view.
+CAM shows the settings page (screen, car number 1 / 3 / 33, animation speed, °C / °F, driver and
+team text, video mode) and loads `?kraken=1` for the LCD itself.
+
+### Saving settings
+
+Changes show in the settings page's preview straight away. Press **Save to LCD** (or Ctrl+S) to
+send them to the display: the server pushes them to the LCD instantly, the LCD reports back, and
+the page shows **Saved ✓ LCD updated**. The bar at the top also says whether the LCD is online
+and which screen size it is drawing.
+
+Settings live on the local server (`settings.local.json`, gitignored), so you can change them
+from CAM's settings view or from any browser at <http://localhost:5175/>. (CAM keeps its own
+browser storage, so without the server a change made in Chrome would never reach the LCD.)
+
+After `npm run build` the LCD reloads itself, so you only re-apply the URL in CAM once, after
+first installing this version.
+
+### Screen size
+
+Under **Display → Screen**, choose your model: **240** (Kraken / Kraken RGB, square),
+**320** (Kraken Z, round) or **640** (Kraken Elite, round). **Auto** uses the size CAM reports in
+`window.nzxt.v1`, which some CAM versions only fill in after the page has loaded (the page keeps
+checking for 20 s). If the dashboard looks cut off or off-centre on the LCD, set the screen
+explicitly. CAM captures the LCD from the page's top-left corner, so the LCD view draws there.
 
 The server must be running for the screen to work (it serves the page and the VRAM data).
 
@@ -75,6 +95,8 @@ What works where:
 | CPU, GPU, RAM, liquid (from CAM) | yes | yes, no server needed |
 | VRAM | yes | only while the local server runs |
 | Logo, photo, video (`public/personal/`) | yes | only while the local server runs |
+| Settings shared between browsers | yes | only while the local server runs |
+| Reloads itself after a rebuild | yes | no (refresh in CAM) |
 
 A static host can't run `nvidia-smi`, and your personal files are never published (they are
 gitignored), so the hosted page asks the local server at `http://127.0.0.1:5175` for them. The
@@ -82,7 +104,8 @@ server only answers cross-site requests from the origins in `PITWALL_ORIGINS` (d
 GitHub Pages origin of this repo's owner). If CAM's built-in browser blocks a public page
 from reaching `127.0.0.1`, VRAM shows `--` and the media is missing: use the localhost URL.
 
-Settings are stored per site: the Pages URL and the localhost URL each keep their own.
+Without the local server, settings are stored per site: the Pages URL and the localhost URL
+each keep their own.
 
 ## 3. Optional: start the server at Windows logon
 
@@ -92,12 +115,17 @@ Settings are stored per site: the Pages URL and the localhost URL each keep thei
 npm run build
 ```
 
-Then register a Task Scheduler task (run in PowerShell from this folder; it uses the full
-path to `node.exe` and runs hidden at logon):
+Then register a Task Scheduler task (run in PowerShell from this folder). It starts `node.exe`
+at logon through a headless console host, so no window appears and nothing else stays
+resident: about 50 MB in total. It restarts the server up to 3 times if it ever fails.
 
 ```powershell
-$dir = (Get-Location).Path; $node = (Get-Command node).Source; $action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -WindowStyle Hidden -Command `"Set-Location '$dir'; & '$node' server\server.mjs`""; $trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME; $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero); Register-ScheduledTask -TaskName "Pit Wall Rings server" -Action $action -Trigger $trigger -Settings $settings
+$dir = (Get-Location).Path; $node = (Get-Command node).Source; $action = New-ScheduledTaskAction -Execute "$env:WINDIR\System32\conhost.exe" -Argument "--headless `"$node`" server\server.mjs" -WorkingDirectory $dir; $trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME; $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -MultipleInstances IgnoreNew; Register-ScheduledTask -TaskName "Pit Wall Rings server" -Action $action -Trigger $trigger -Settings $settings
 ```
+
+Why not Docker: on Windows it runs inside a Linux VM (typically 1–2 GB of RAM), starts
+later after logon, and needs GPU passthrough for `nvidia-smi`. The plain Node process is
+lighter and faster.
 
 Start it now without logging out, or remove it later:
 
@@ -109,7 +137,18 @@ Start-ScheduledTask -TaskName "Pit Wall Rings server"
 Unregister-ScheduledTask -TaskName "Pit Wall Rings server" -Confirm:$false
 ```
 
-Re-run `npm run build` after changing the code; the running server picks up the new files.
+To restart it (for example after editing `server/server.mjs`):
+
+```powershell
+npm run restart
+```
+
+(`Stop-ScheduledTask` alone is not enough: it ends the hidden console host but leaves `node.exe`
+holding port 5175. The restart script stops both and checks the server came back.)
+
+Re-run `npm run build` after changing the dashboard code; the running server serves the new
+files and the LCD reloads itself. While the task is running, `npm start` will report that
+port 5175 is already in use.
 
 ## Reading the dashboard
 
@@ -154,9 +193,14 @@ all day; the converted one is a fraction of the size and plays in every Chromium
 Video modes (settings page):
 
 - **Behind:** the video loops behind the gauges under a dark overlay (Subtle / Medium / Bright).
-- **Showcase:** the video plays full screen once, then the dashboard shows for 2 / 5 / 10
-  minutes, and so on. The settings page has a **▶ Showcase** button to play it now.
+- **Showcase:** the dashboard shows for 2 / 5 / 10 minutes, then the video plays full screen
+  once (the readings are hidden while it plays), and so on. The settings page shows a countdown
+  and has a **▶ Showcase** button to play it now.
+- **Off:** dashboard only.
 - **Framing:** which part of a wide video fills the square/round screen (left / centre / right).
+
+Changing the mode applies at once, even in the middle of a showcase. Options that do nothing
+in the current mode are greyed out.
 
 **This folder is for personal, local use only.** It is in `.gitignore`; do not commit or
 publish images or videos you don't have the rights to. The repository itself contains no team
@@ -188,4 +232,7 @@ vite.config.ts        multi-page build, /api/personal in dev
 - Without `nvidia-smi` (AMD/Intel GPUs) everything else still works; the VRAM ring stays empty.
 - `PORT` and `HOST` environment variables override the server's port (5175) and bind address.
   `PITWALL_ORIGINS` (comma-separated) sets which other sites may read the API.
+- Other endpoints: `GET/PUT /api/settings` (shared settings), `PUT/GET /api/lcd` (what the LCD
+  reports it is showing: screen, viewport, `window.nzxt.v1`; handy for debugging), and
+  `GET /api/events` (Server-Sent Events that push setting changes and LCD confirmations).
 - Personal media is served straight from `public/personal/` and is never copied into `dist/`.

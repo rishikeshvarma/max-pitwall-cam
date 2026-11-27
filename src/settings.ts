@@ -3,12 +3,14 @@
  * shows for the URL without ?kraken=1.
  */
 import { Dashboard } from "./dashboard";
-import { DataFeed, fetchPersonal, type Env, type PersonalMedia } from "./data";
+import { apiBase, DataFeed, fetchPersonal, type Env, type PersonalMedia, type ScreenSetting } from "./data";
 
 export type CarNumber = "1" | "3" | "33";
 export type VideoMode = "off" | "background" | "showcase";
 
 export interface Settings {
+  /** Which LCD to draw for. "auto" uses what CAM reports. */
+  screen: ScreenSetting;
   carNumber: CarNumber;
   speed: "calm" | "race";
   unit: "C" | "F";
@@ -26,6 +28,7 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
+  screen: "auto",
   carNumber: "1",
   speed: "race",
   unit: "C",
@@ -50,6 +53,7 @@ export function sanitize(raw: unknown): Settings {
   const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const d = DEFAULT_SETTINGS;
   return {
+    screen: pick(r.screen, ["auto", "240", "320", "640"] as const, d.screen),
     carNumber: pick(r.carNumber, CAR_NUMBERS, d.carNumber),
     speed: pick(r.speed, ["calm", "race"] as const, d.speed),
     unit: pick(r.unit, ["C", "F"] as const, d.unit),
@@ -70,7 +74,7 @@ export function loadSettings(): Settings {
   }
 }
 
-export function saveSettings(s: Settings): boolean {
+function writeLocal(s: Settings): boolean {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(s));
     return true;
@@ -79,11 +83,145 @@ export function saveSettings(s: Settings): boolean {
   }
 }
 
-/** Fires when another page (the settings page) changes the stored settings. */
-export function watchSettings(onChange: (s: Settings) => void): void {
-  window.addEventListener("storage", (e) => {
-    if (e.key === STORAGE_KEY || e.key === null) onChange(loadSettings());
-  });
+/** Short fingerprint of a settings object, so the LCD can confirm which version it shows. */
+export function settingsHash(s: Settings): string {
+  const str = JSON.stringify(s);
+  let h = 5381;
+  for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0;
+  return (h >>> 0).toString(36);
+}
+
+/** What the LCD page last reported to the server (see main.ts). */
+export interface LcdReport {
+  hash?: string;
+  screen?: { width: number; height: number; shape: string; source: string };
+  viewport?: { width: number; height: number; dpr: number };
+  v1?: Record<string, unknown> | null;
+  realData?: boolean;
+  /** Milliseconds since the server heard from the LCD (at the time of the response). */
+  ageMs?: number;
+}
+
+/**
+ * Keeps settings in step everywhere. CAM's browser has its own localStorage,
+ * so a change made in Chrome would never reach the LCD; the local server holds
+ * the shared copy (api/settings) and every page polls it. The "storage" event
+ * still gives instant updates between pages of the same browser.
+ */
+export class SettingsSync {
+  private known: string;
+  /** Bumped on every local save, so an older poll can't undo a newer change. */
+  private epoch = 0;
+  private pending = 0;
+  private build = "";
+  private readonly url = apiBase() + "api/settings";
+  /** Latest LCD report and when it arrived here. */
+  lcd: LcdReport | null = null;
+  lcdAt = 0;
+  onLcd?: (r: LcdReport | null) => void;
+
+  constructor(
+    initial: Settings,
+    private readonly onRemote: (s: Settings) => void,
+    private readonly onNewBuild?: () => void,
+  ) {
+    this.known = JSON.stringify(initial);
+    window.addEventListener("storage", (e) => {
+      if (e.key !== STORAGE_KEY && e.key !== null) return;
+      this.adopt(loadSettings(), false);
+    });
+    this.listen();
+    void this.poll();
+  }
+
+  /** The current settings as this page knows them. */
+  get current(): Settings {
+    return JSON.parse(this.known) as Settings;
+  }
+
+  /** Server push (Server-Sent Events): changes land in well under a second. Polling stays as a fallback. */
+  private listen(): void {
+    if (typeof EventSource === "undefined") return;
+    const es = new EventSource(apiBase() + "api/events");
+    es.addEventListener("settings", (e) => {
+      const data = JSON.parse((e as MessageEvent<string>).data) as { settings?: unknown };
+      if (this.pending === 0) this.adoptRemote(data.settings);
+    });
+    es.addEventListener("lcd", (e) => this.setLcd(JSON.parse((e as MessageEvent<string>).data) as LcdReport | null));
+  }
+
+  private setLcd(r: LcdReport | null): void {
+    this.lcd = r;
+    this.lcdAt = performance.now();
+    this.onLcd?.(r);
+  }
+
+  /** Milliseconds since the LCD last reported, or Infinity if never. */
+  lcdAge(): number {
+    if (!this.lcd) return Infinity;
+    return (this.lcd.ageMs ?? 0) + (performance.now() - this.lcdAt);
+  }
+
+  /** Server values win, merged over ours, so a partial copy never wipes other fields. */
+  private adoptRemote(raw: unknown): void {
+    if (!raw || typeof raw !== "object" || Object.keys(raw).length === 0) return;
+    this.adopt(sanitize({ ...this.current, ...(raw as object) }), true);
+  }
+
+  /** Saves in this browser and on the server. Resolves true once the server has it. */
+  async save(s: Settings): Promise<boolean> {
+    this.epoch++;
+    this.known = JSON.stringify(s);
+    writeLocal(s);
+    this.pending++;
+    try {
+      const res = await fetch(this.url, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ settings: s }),
+      });
+      return res.ok;
+    } catch {
+      return false;
+    } finally {
+      this.pending--;
+    }
+  }
+
+  private adopt(s: Settings, persist: boolean): void {
+    const json = JSON.stringify(s);
+    if (json === this.known) return;
+    this.known = json;
+    if (persist) writeLocal(s);
+    this.onRemote(s);
+  }
+
+  private async poll(): Promise<void> {
+    const epoch = this.epoch;
+    let ok = false;
+    try {
+      const res = await fetch(this.url, { cache: "no-store" });
+      const json = (await res.json()) as { settings?: unknown; build?: unknown; lcd?: LcdReport | null };
+      ok = res.ok;
+      if (ok) this.setLcd(json.lcd ?? null);
+      if (ok && this.pending === 0 && epoch === this.epoch) {
+        if (typeof json.build === "string" && json.build) {
+          if (this.build && json.build !== this.build) this.onNewBuild?.();
+          this.build = json.build;
+        }
+        const raw = json.settings;
+        if (raw && typeof raw === "object" && Object.keys(raw).length > 0) {
+          this.adoptRemote(raw);
+        } else {
+          // Nothing saved on this PC yet: seed it with this browser's settings.
+          void this.save(this.current);
+        }
+      }
+    } catch {
+      // No server (Vite dev, or GitHub Pages without the local helper): local only.
+    }
+    window.setTimeout(() => void this.poll(), ok ? 2000 : 15000);
+  }
 }
 
 // ------------------------------------------------------------ settings page
@@ -96,7 +234,7 @@ const PREVIEW_SIZES = [
 
 function segmented(name: string, legend: string, options: { value: string; label: string }[]): string {
   return `
-  <fieldset class="field">
+  <fieldset class="field" data-name="${name}">
     <legend>${legend}</legend>
     <div class="seg">
       ${options
@@ -124,10 +262,25 @@ export function initSettingsPage(root: HTMLElement, env: Env): void {
   <main class="settings">
     <header>
       <h1><span class="stripe"></span>Pit Wall Rings</h1>
-      <p>Kraken LCD dashboard settings. Changes save instantly and apply live to the LCD.</p>
+      <p>Kraken LCD dashboard settings. Changes apply to the preview at once; <b>Save to LCD</b> sends them to the display.</p>
     </header>
+    <div class="savebar card">
+      <button type="button" id="save" class="primary">Save to LCD</button>
+      <span id="status" class="status" role="status"></span>
+      <span id="lcd-status" class="lcd-status"></span>
+    </div>
     <div class="cols">
       <form class="card" id="form" autocomplete="off">
+        <h2>Display</h2>
+        ${segmented("screen", "Screen", [
+          { value: "auto", label: "Auto" },
+          { value: "240", label: "240 ▢" },
+          { value: "320", label: "320 ◯" },
+          { value: "640", label: "640 ◯" },
+        ])}
+        <p class="hint">Kraken / Kraken RGB: 240 square. Kraken Z: 320 round. Kraken Elite: 640 round.
+          Auto uses the size CAM reports.</p>
+
         <h2>Car</h2>
         ${segmented("carNumber", "Car number", CAR_NUMBERS.map((n) => ({ value: n, label: n })))}
         ${segmented("speed", "Animation speed", [
@@ -165,10 +318,10 @@ export function initSettingsPage(root: HTMLElement, env: Env): void {
           { value: "center", label: "Centre" },
           { value: "right", label: "Right" },
         ])}
+        <p class="hint" id="video-hint"></p>
 
         <div class="row">
           <button type="button" id="reset">Reset to defaults</button>
-          <span id="status" class="status" role="status"></span>
         </div>
       </form>
 
@@ -212,9 +365,14 @@ export function initSettingsPage(root: HTMLElement, env: Env): void {
   const filesList = root.querySelector<HTMLUListElement>("#files")!;
   const showcaseBtn = root.querySelector<HTMLButtonElement>("#showcase-now")!;
 
-  // Default preview: the screen CAM reports, else the 320 round one.
-  const camIndex = PREVIEW_SIZES.findIndex((p) => p.size === env.screen.width);
-  sizeSelect.value = String(env.hasNzxt && camIndex >= 0 ? camIndex : 1);
+  const saveBtn = root.querySelector<HTMLButtonElement>("#save")!;
+  const lcdStatus = root.querySelector<HTMLSpanElement>("#lcd-status")!;
+
+  // Default preview: the chosen screen, else the one CAM reports, else 320 round.
+  const previewIndexFor = (size: number) => PREVIEW_SIZES.findIndex((p) => p.size === size);
+  const camIndex = previewIndexFor(env.screen.width);
+  const settingIndex = settings.screen === "auto" ? -1 : previewIndexFor(Number(settings.screen));
+  sizeSelect.value = String(settingIndex >= 0 ? settingIndex : env.hasNzxt && camIndex >= 0 ? camIndex : 1);
   const initial = PREVIEW_SIZES[Number(sizeSelect.value)]!;
 
   const dash = new Dashboard({
@@ -227,24 +385,60 @@ export function initSettingsPage(root: HTMLElement, env: Env): void {
   frame.append(dash.el);
   dash.start();
 
-  const showMedia = (media: PersonalMedia) => {
-    dash.setMedia(media);
+  const videoHint = root.querySelector<HTMLParagraphElement>("#video-hint")!;
+  let media: PersonalMedia = {};
+
+  const showMedia = (m: PersonalMedia) => {
+    media = m;
+    dash.setMedia(m);
     const row = (label: string, url: string | undefined, missing: string) =>
       `<li><b>${label}</b> ${url ? `<code>${fileName(url)}</code>` : `<span class="muted">${missing}</span>`}</li>`;
     filesList.innerHTML =
-      row("Logo", media.logo, "none (logo.png)") +
-      row("Photo", media.photo, "none (center.png)") +
-      row("Video", media.video, "none");
-    showcaseBtn.disabled = !media.video;
+      row("Logo", m.logo, "none (logo.png)") +
+      row("Photo", m.photo, "none (center.png)") +
+      row("Video", m.video, "none");
+    showcaseBtn.disabled = !m.video;
+    updateVideoUi();
   };
   const rescan = () => fetchPersonal().then(showMedia);
-  void rescan();
 
-  sizeSelect.addEventListener("change", () => {
-    const p = PREVIEW_SIZES[Number(sizeSelect.value)]!;
+  /** Grey out video options that do nothing in the current mode, and say what's happening. */
+  const updateVideoUi = () => {
+    const mode = settings.video;
+    const enable = (name: string, on: boolean) => {
+      const fs = form.querySelector<HTMLFieldSetElement>(`fieldset[data-name="${name}"]`);
+      if (fs) fs.disabled = !on || !media.video;
+    };
+    enable("video", true);
+    enable("videoLevel", mode === "background");
+    enable("showcaseEvery", mode === "showcase");
+    enable("videoFit", mode !== "off");
+
+    let hint: string;
+    if (!media.video) hint = "No video found in public/personal/.";
+    else if (dash.showcasePlaying) hint = "Showcase playing: the dashboard comes back when the video ends, or as soon as you change the mode.";
+    else if (mode === "off") hint = "Video off: dashboard only.";
+    else if (mode === "background") hint = "The video loops behind the gauges.";
+    else {
+      const ms = dash.nextShowcaseIn() ?? 0;
+      const s = Math.ceil(ms / 1000);
+      hint = `Dashboard now; the video plays full screen in ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}, then every ${settings.showcaseEvery} min. ▶ Showcase plays it now.`;
+    }
+    if (videoHint.textContent !== hint) videoHint.textContent = hint;
+  };
+  window.setInterval(updateVideoUi, 1000);
+
+  const setPreviewSize = (index: number) => {
+    const p = PREVIEW_SIZES[index];
+    if (!p) return;
+    sizeSelect.value = String(index);
     dash.setSize(p.size, p.size, p.round);
+  };
+  sizeSelect.addEventListener("change", () => setPreviewSize(Number(sizeSelect.value)));
+  showcaseBtn.addEventListener("click", () => {
+    dash.playShowcase();
+    updateVideoUi();
   });
-  showcaseBtn.addEventListener("click", () => dash.playShowcase());
 
   const reflect = () => {
     for (const [name, value] of Object.entries(settings)) {
@@ -253,45 +447,120 @@ export function initSettingsPage(root: HTMLElement, env: Env): void {
       const field = form.querySelector<HTMLInputElement>(`input[type=text][name="${name}"]`);
       if (field && document.activeElement !== field) field.value = String(value);
     }
+    updateVideoUi();
   };
-  reflect();
 
-  let statusTimer = 0;
-  const commit = (next: Settings) => {
-    settings = next;
+  // `settings` is the draft shown in the form and preview; `sync.current` is
+  // what has been saved (and what the LCD shows). Save to LCD sends the draft.
+  const isDirty = () => JSON.stringify(settings) !== JSON.stringify(sync.current);
+
+  // Shared settings: this page, the LCD in CAM and any other browser stay in step.
+  const sync = new SettingsSync(settings, (s) => {
+    // Saved from elsewhere. Don't throw away edits the user hasn't saved yet.
+    if (isDirty()) return updateSaveUi();
+    settings = s;
+    reflect();
+    dash.applySettings(s);
+    updateSaveUi();
+  });
+
+  /** "waiting" = saved, LCD hasn't confirmed yet. */
+  let saveState: "idle" | "saving" | "waiting" | "failed" = "idle";
+  let savedAt = 0;
+  const lcdOnline = () => sync.lcdAge() < 12_000;
+  const lcdShowsSaved = () => lcdOnline() && sync.lcd?.hash === settingsHash(sync.current);
+
+  const setStatus = (text: string, kind: "" | "ok" | "warn" | "error" = "") => {
+    if (status.textContent !== text) status.textContent = text;
+    status.className = `status ${kind}`;
+  };
+
+  const updateSaveUi = () => {
+    const dirty = isDirty();
+    saveBtn.classList.toggle("attention", dirty);
+    if (saveState === "saving") setStatus("Saving…");
+    else if (saveState === "failed") setStatus("Saved in this browser only: the local server isn't reachable", "error");
+    else if (dirty) setStatus("Unsaved changes", "warn");
+    else if (saveState === "waiting") {
+      if (lcdShowsSaved()) {
+        setStatus("Saved ✓ LCD updated", "ok");
+        if (performance.now() - savedAt > 4000) saveState = "idle";
+      } else if (!lcdOnline()) setStatus("Saved ✓ (LCD not connected)", "ok");
+      else setStatus("Saved ✓ sending to LCD…", "ok");
+    } else setStatus("");
+
+    // LCD connection line.
+    const r = sync.lcd;
+    let line: string;
+    if (lcdOnline() && r?.screen) {
+      const shape = r.screen.shape === "circle" ? "round" : "square";
+      line = `● LCD online · ${r.screen.width}×${r.screen.height} ${shape}${r.realData ? "" : " · waiting for CAM data"}`;
+    } else {
+      line = "○ LCD offline: in NZXT CAM set Web Integration → Custom URL to http://localhost:5175";
+    }
+    if (lcdStatus.textContent !== line) lcdStatus.textContent = line;
+    lcdStatus.classList.toggle("online", lcdOnline());
+  };
+  sync.onLcd = updateSaveUi;
+  window.setInterval(updateSaveUi, 1000);
+
+  const save = async () => {
+    window.clearTimeout(typingTimer);
+    settings = readForm();
     dash.applySettings(settings);
-    const ok = saveSettings(settings);
-    status.textContent = ok ? "Saved" : "Could not save (storage blocked)";
-    status.classList.toggle("error", !ok);
-    window.clearTimeout(statusTimer);
-    statusTimer = window.setTimeout(() => (status.textContent = ""), 1800);
+    saveState = "saving";
+    updateSaveUi();
+    const ok = await sync.save(settings);
+    saveState = ok ? "waiting" : "failed";
+    savedAt = performance.now();
+    updateSaveUi();
   };
-  const readForm = () => sanitize(Object.fromEntries(new FormData(form).entries()));
+  saveBtn.addEventListener("click", () => void save());
+  window.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+      e.preventDefault();
+      void save();
+    }
+  });
 
+  // Disabled fieldsets are left out of FormData, so keep their current values.
+  const readForm = () => sanitize({ ...settings, ...Object.fromEntries(new FormData(form).entries()) });
+
+  /** Preview only; nothing reaches the LCD until Save. */
+  const preview = () => {
+    const before = settings.screen;
+    settings = readForm();
+    dash.applySettings(settings);
+    if (settings.screen !== before && settings.screen !== "auto") setPreviewSize(previewIndexFor(Number(settings.screen)));
+    if (saveState !== "saving") saveState = "idle";
+    updateVideoUi();
+    updateSaveUi();
+  };
   form.addEventListener("change", () => {
-    commit(readForm());
+    preview();
     void rescan();
   });
-  // Text fields: save while typing (debounced) so the preview updates live.
   let typingTimer = 0;
   form.addEventListener("input", (e) => {
     if (!(e.target instanceof HTMLInputElement) || e.target.type !== "text") return;
     window.clearTimeout(typingTimer);
-    typingTimer = window.setTimeout(() => commit(readForm()), 300);
+    typingTimer = window.setTimeout(preview, 250);
   });
-  form.addEventListener("submit", (e) => e.preventDefault());
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    void save();
+  });
   root.querySelector("#reset")!.addEventListener("click", () => {
-    commit({ ...DEFAULT_SETTINGS });
+    settings = { ...DEFAULT_SETTINGS };
     reflect();
-  });
-  // Keep in sync if settings change in another tab.
-  watchSettings((s) => {
-    settings = s;
-    reflect();
-    dash.applySettings(s);
+    preview();
   });
 
-  const feed = new DataFeed(env, {
+  reflect();
+  updateSaveUi();
+  void rescan();
+
+  const feed: DataFeed = new DataFeed({
     onStats: (s) => dash.setStats(s),
     onVram: (v) => dash.setVram(v),
   });
