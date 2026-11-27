@@ -15,7 +15,7 @@ if (env.isKraken || env.forceMock) {
   // LCD view (?kraken=1), or the browser simulation of it (?mock=1).
   const lcdView = env.isKraken && !env.forceMock;
   document.body.classList.add("lcd");
-  // CAM captures the LCD from the top-left of the page: draw there, not centred.
+  // CAM's window is exactly the screen size: draw at the top-left, no centring or margins.
   document.body.classList.toggle("kraken", lcdView);
 
   // The public demo never uses this browser's saved settings.

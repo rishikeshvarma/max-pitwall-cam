@@ -40,8 +40,8 @@ body.lcd.cam {
   background: var(--night);
 }
 
-/* LCD view (?kraken=1): CAM captures the screen from the page's top-left
-   corner, so draw exactly there at the screen's size. */
+/* LCD view (?kraken=1): CAM's window is exactly the screen size (measured
+   240 x 240 on a Kraken RGB), so draw at the top-left with no centring or margins. */
 body.lcd.kraken {
   display: block;
   /* Newer Chromium honours justify-items on block layout: undo the preview's centring. */

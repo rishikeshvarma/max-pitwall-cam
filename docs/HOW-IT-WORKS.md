@@ -69,8 +69,9 @@ Everything else in this repo is that idea, done carefully.
 
 | Quirk | What we do | Where |
 | --- | --- | --- |
-| **`window.nzxt.v1` may not exist yet when your script runs.** On a Kraken RGB 240 the page started without the screen size, fell back to a default and was drawn too big. | Never write made-up dimensions into `window.nzxt.v1` (they could hide CAM's real ones). Only add the callback, keep re-checking `v1` for 20 s and on every data update, and offer a manual **Screen** setting as an override. | `installNzxtHook`, `resolveScreen` in `src/data.ts`; `checkScreen` in `src/main.ts` |
-| **The LCD shows the top-left `width × height` of the page.** The browser viewport can be larger than the screen; a dashboard centred in the viewport ends up off-centre and cropped on the LCD. | In the LCD view, draw at the page's top-left at exactly the screen size, never centred. | `body.lcd.kraken` in `src/styles.css` |
+| **`window.nzxt.v1` arrives after your script starts.** On a Kraken RGB 240, CAM filled in `v1` correctly (see [section 4](#4-measured-on-real-hardware)), but not before the page's script first ran. An early version read it too soon, fell back to 320 and also wrote that placeholder into `v1`: the dashboard was drawn at 320 in a 240 × 240 window and came out cut off. | Never write made-up dimensions into `window.nzxt.v1` (they can mask CAM's real ones). Only add the callback, keep re-checking `v1` for 20 s and on every data update, and offer a manual **Screen** setting as an override. | `installNzxtHook`, `resolveScreen` in `src/data.ts`; `checkScreen` in `src/main.ts` |
+| **`targetFps` isn't always 30.** CAM asked for 25 fps on the Kraken RGB 240. | Read it from `v1` (re-checked like the size) and cap the animation loop to it. | `resolveScreen`, `Dashboard.setFps` |
+| **The window is exactly the screen size** (240 × 240 at device pixel ratio 1 on the Kraken RGB), so anything wider or taller is cropped. | In the LCD view, size the page to exactly `width × height` and draw it at the top-left with no margins. | `body.lcd.kraken` in `src/styles.css` |
 | **Every number may be `undefined`.** | Normalise once, show `--`, keep gauges empty instead of crashing. | `normalize()` in `src/data.ts` |
 | **`gpus` can include the integrated GPU, sometimes first.** | Prefer the GPU whose name contains "NVIDIA", else the busiest one. | `pickGpu()` in `src/data.ts` |
 | **No VRAM in the API.** | A tiny local server runs `nvidia-smi` (at most once a second, cached) and serves `GET /api/vram`. | `server/server.mjs` |
@@ -81,7 +82,19 @@ Everything else in this repo is that idea, done carefully.
 | **A public page (e.g. GitHub Pages) talking to `http://127.0.0.1`.** Browsers check this specially (CORS, private network access). | The server answers CORS only for the origin in `package.json` `homepage` and replies to the private-network preflight. Whether CAM's browser allows it can vary, so the localhost URL is the dependable choice. | `corsHeaders()` in `server/server.mjs` |
 | **A 4K video kills the LCD's frame rate.** | Convert to 720p VP9, 30 fps, no audio (`npm run video`), and serve with HTTP Range so it can loop and seek. | `scripts/make-lcd-video.mjs`, `streamFile()` |
 
-## 4. Architecture
+## 4. Measured on real hardware
+
+What the LCD page reported to `GET /api/lcd` while running in NZXT CAM (Windows 11, November
+2026), once CAM data was flowing:
+
+| Kraken | Viewport (CSS px) | Device pixel ratio | `window.nzxt.v1` | `v1` present when the script first ran? |
+| --- | --- | --- | --- | --- |
+| Kraken RGB 360 (240 × 240 LCD) | 240 × 240 | 1 | `{ width: 240, height: 240, shape: "square", targetFps: 25 }` | No: filled in later |
+
+If you run this on a Kraken Z or Elite, the same endpoint shows your values. Opening an issue
+with them would help everyone building for those screens.
+
+## 5. Architecture
 
 ```
             NZXT CAM (hidden Chromium)
@@ -102,7 +115,7 @@ Everything else in this repo is that idea, done carefully.
    └──────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-## 5. Performance rules that worked
+## 6. Performance rules that worked
 
 - **One inline SVG** with a fixed `viewBox` (`-500 -500 1000 1000`): it scales to any screen,
   and `transform-origin: 0 0` with `transform-box: view-box` rotates things around the dial
@@ -116,7 +129,7 @@ Everything else in this repo is that idea, done carefully.
 - **Readable at 240 px:** keep text at least 7% of the screen width; keep important content
   inside the inscribed circle for round screens.
 
-## 6. Testing without the hardware
+## 7. Testing without the hardware
 
 - `?mock=1` generates realistic data (random walks, load-dependent temperatures, occasional
   `undefined` values, an integrated GPU listed first) so every code path gets exercised.
@@ -126,7 +139,7 @@ Everything else in this repo is that idea, done carefully.
 - `http://localhost:5175/api/lcd` shows what the real LCD reports: the screen it draws, its
   viewport and what `window.nzxt.v1` contained. Use it to learn what your CAM version does.
 
-## 7. Hosting choices
+## 8. Hosting choices
 
 - **Local server (recommended):** everything works, including VRAM, personal media and settings
   sync. Start it at logon with Task Scheduler (see the README).
