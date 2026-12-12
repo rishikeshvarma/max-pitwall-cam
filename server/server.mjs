@@ -134,7 +134,7 @@ function getVram() {
 const SETTINGS_FILE = resolve(ROOT, "settings.local.json");
 // Keep in step with `Settings` in src/settings.ts.
 const SETTINGS_KEYS = new Set([
-  "screen", "carNumber", "speed", "unit", "driverName", "teamName",
+  "screen", "carNumber", "speed", "unit", "driverName", "teamName", "timeFormat",
   "video", "videoLevel", "showcaseEvery", "videoFit",
 ]);
 let settingsCache = null;

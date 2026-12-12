@@ -17,6 +17,8 @@ export interface Settings {
   /** Free text shown in the centre carousel. Stored locally only. */
   driverName: string;
   teamName: string;
+  /** Clock format for the time slide in the centre carousel. */
+  timeFormat: "12" | "24";
   /** background: video loops behind the gauges. showcase: plays full screen, then the dashboard for a while. */
   video: VideoMode;
   /** How much of the video shows through in background mode. */
@@ -34,6 +36,7 @@ export const DEFAULT_SETTINGS: Settings = {
   unit: "C",
   driverName: "",
   teamName: "",
+  timeFormat: "24",
   video: "background",
   videoLevel: "medium",
   showcaseEvery: "5",
@@ -59,6 +62,7 @@ export function sanitize(raw: unknown): Settings {
     unit: pick(r.unit, ["C", "F"] as const, d.unit),
     driverName: text(r.driverName),
     teamName: text(r.teamName),
+    timeFormat: pick(r.timeFormat, ["12", "24"] as const, d.timeFormat),
     video: pick(r.video, ["off", "background", "showcase"] as const, d.video),
     videoLevel: pick(r.videoLevel, ["subtle", "medium", "bright"] as const, d.videoLevel),
     showcaseEvery: pick(r.showcaseEvery, ["2", "5", "10"] as const, d.showcaseEvery),
@@ -252,7 +256,8 @@ function textField(name: string, label: string, placeholder: string): string {
   </label>`;
 }
 
-const fileName = (url: string | undefined) => (url ? decodeURIComponent(url.split("/personal/").pop() ?? url) : "");
+const fileName = (url: string | undefined) =>
+  url ? decodeURIComponent((url.split("/personal/").pop() ?? url).split("?")[0]!) : "";
 
 export function initSettingsPage(root: HTMLElement, env: Env): void {
   document.body.classList.add("settings-page");
@@ -295,7 +300,11 @@ export function initSettingsPage(root: HTMLElement, env: Env): void {
         <h2>Centre carousel</h2>
         ${textField("driverName", "Driver name", "e.g. your driver")}
         ${textField("teamName", "Team name", "e.g. your team")}
-        <p class="hint">Rotates in the centre with the race number, your logo and photo. Stored on this PC only.</p>
+        ${segmented("timeFormat", "Clock format", [
+          { value: "24", label: "24-hour" },
+          { value: "12", label: "12-hour" },
+        ])}
+        <p class="hint">The clock, driver, team, race number, logo and photo rotate in the centre. Stored on this PC only.</p>
 
         <h2>Video</h2>
         ${segmented("video", "Mode", [

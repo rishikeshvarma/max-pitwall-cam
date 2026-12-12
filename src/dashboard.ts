@@ -153,8 +153,8 @@ interface Gauge {
   level: Level | "nodata";
 }
 
-type SlideKey = "number" | "driver" | "logo" | "team" | "photo";
-const SLIDE_ORDER: SlideKey[] = ["number", "driver", "logo", "team", "photo"];
+type SlideKey = "number" | "driver" | "time" | "logo" | "team" | "photo";
+const SLIDE_ORDER: SlideKey[] = ["number", "driver", "time", "logo", "team", "photo"];
 
 export interface DashboardOptions {
   width: number;
@@ -185,6 +185,7 @@ export class Dashboard {
   private readonly slides: Record<SlideKey, { group: SVGGElement; anim: Animated; alpha: number }>;
   private readonly numberEls: Element[];
   private readonly carNumberEl: Element;
+  private clockEls?: { v: SVGTextElement; vs: SVGTextElement; date: SVGTextElement };
 
   private settings: Settings;
   private media: PersonalMedia = {};
@@ -287,6 +288,11 @@ export class Dashboard {
     this.bgRect = q<SVGRectElement>(".bg");
     this.numberEls = Array.from(this.svg.querySelectorAll("[data-race-number]"));
     this.carNumberEl = q("[data-car-number]");
+    this.clockEls = {
+      v: q('[data-text="time-v"]'),
+      vs: q('[data-text="time-vs"]'),
+      date: q('[data-text="time-date"]'),
+    };
 
     this.slides = {} as Dashboard["slides"];
     for (const key of SLIDE_ORDER) {
@@ -306,6 +312,7 @@ export class Dashboard {
     this.applySettings(opts.settings);
     this.renderStats();
     this.renderVram();
+    this.renderClock();
   }
 
   // ------------------------------------------------------------ public API
@@ -509,7 +516,10 @@ export class Dashboard {
       }
     }
 
-    // Centre carousel: number, driver, logo, team, photo.
+    // Centre clock: current time and date (updated on the minute).
+    this.renderClock();
+
+    // Centre carousel: number, driver, time, logo, team, photo.
     if (this.activeSlides.length > 1 && now - this.slideT0 > SLIDE_MS) {
       this.slideIndex = (this.slideIndex + 1) % this.activeSlides.length;
       this.slideT0 = now;
@@ -622,12 +632,22 @@ export class Dashboard {
   private onVideoEnded = () => this.endShowcase();
 
   private onVideoError = () => {
-    if (!this.video.getAttribute("src")) return; // our own unload
-    console.warn("Video could not be played:", this.video.getAttribute("src"));
+    const src = this.video.getAttribute("src");
+    if (!src) return; // our own unload
+    console.warn("Video could not be played, retrying in 5 s:", src);
     this.videoFailed = true;
     this.phase = "dash";
     this.syncVideo();
+    // The file may just have been mid-rewrite (e.g. `npm run video`): try again.
+    window.clearTimeout(this.videoRetry);
+    this.videoRetry = window.setTimeout(() => {
+      if (this.media.video !== src) return;
+      this.videoFailed = false;
+      this.unloadVideo();
+      this.syncVideo();
+    }, 5000);
   };
+  private videoRetry = 0;
 
   // ------------------------------------------------------------ centre carousel
 
@@ -656,6 +676,8 @@ export class Dashboard {
           return true;
         case "driver":
           return !!this.settings.driverName;
+        case "time":
+          return true;
         case "team":
           return !!this.settings.teamName;
         case "logo":
@@ -739,6 +761,34 @@ export class Dashboard {
     const pct = (v: number | undefined) => (v === undefined ? "" : ` ${Math.round(v * 100)}%`);
     this.text["cpu-load"]!.set(pct(this.stats.cpuLoad));
     this.text["gpu-load"]!.set(pct(this.stats.gpuLoad));
+  }
+
+  /** The centre clock slide: current time (12/24 h per settings) over the date. */
+  private renderClock(): void {
+    const els = this.clockEls;
+    const v = this.text["time-v"];
+    const vs = this.text["time-vs"];
+    const date = this.text["time-date"];
+    if (!els || !v || !vs || !date) return;
+    const now = new Date();
+    const hh = now.getHours();
+    const mm = String(now.getMinutes()).padStart(2, "0");
+    const main =
+      this.settings.timeFormat === "12"
+        ? `${hh % 12 || 12}:${mm} ${hh < 12 ? "AM" : "PM"}`
+        : `${String(hh).padStart(2, "0")}:${mm}`;
+    v.set(main);
+    vs.set(main);
+    const small = now
+      .toLocaleDateString("en-GB", { weekday: "short", day: "2-digit", month: "short" })
+      .replace(/\./g, "")
+      .toUpperCase();
+    date.set(small);
+    const bigSize = clamp(CENTRE_W / (Math.max(1, main.length) * 0.6), SMALL_SIZE, 150);
+    const smallSize = clamp((CENTRE_W - 60) / (Math.max(1, small.length) * 0.62), SMALL_SIZE, 84);
+    fitText(els.v, main, bigSize, 72, CENTRE_W);
+    fitText(els.vs, main, bigSize, 79, CENTRE_W);
+    fitText(els.date, small, smallSize, -26, CENTRE_W - 40);
   }
 
   private renderVram(): void {
@@ -940,6 +990,11 @@ function buildSvg(id: (s: string) => string, carNumber: string): string {
       <text class="num-main" data-race-number x="-8" y="82" font-size="${NUMBER_SIZE}">${carNumber}</text>
     </g>
     ${title("driver")}
+    <g class="slide title" data-slide="time">
+      <text class="t1" data-text="time-date" x="0" y="-26"></text>
+      <text class="t2s" data-text="time-vs" x="9" y="79"></text>
+      <text class="t2" data-text="time-v" x="0" y="72"></text>
+    </g>
     <g class="slide" data-slide="logo">
       <image x="-200" y="-104" width="400" height="196" preserveAspectRatio="xMidYMid meet"/>
     </g>

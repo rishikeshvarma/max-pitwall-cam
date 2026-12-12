@@ -27,7 +27,8 @@ integration API and the quirks we ran into on real hardware.
   every data update.
 - **A small original race car** laps the outer ring, faster as CPU load rises. Your race number
   is painted on its engine cover.
-- **Centre carousel:** race number, driver name, team name, your logo and your photo.
+- **Centre carousel:** race number, driver name, the current time (12/24-hour), team name, your
+  logo and your photo.
 - **Optional video** (your own file) behind the gauges, or full screen every few minutes.
 - **Settings page** with a live preview, **Save to LCD** with delivery confirmation, and an
   LCD online/offline indicator.
@@ -165,7 +166,9 @@ off-centre on the LCD, set the screen explicitly.
 - **Shift lights** (top): follow CPU load (yellow, red, blue) and flash near 100%.
 - **Car:** lap time goes from ~16 s at idle to ~2.6 s at 100% CPU. "Calm" halves all motion.
 - **Yellow pulse:** sweeps the inner ring each time CAM sends data (once per second).
-- **Centre carousel:** every 6 s, whichever of race number, driver, logo, team and photo you set.
+- **Centre carousel:** every 6 s, whichever of race number, driver, the clock, logo, team and
+  photo you set. The clock shows the date above the time, in 24-hour or 12-hour format
+  (Centre carousel → Clock format).
 - Any missing value shows `--`. If CAM lists an integrated GPU too, the dashboard uses the GPU
   whose name contains "NVIDIA", else the busiest one.
 
