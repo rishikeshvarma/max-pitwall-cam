@@ -269,8 +269,8 @@ export interface PersonalMedia {
   video?: string;
 }
 
-/** Asks the server (or the local helper) which personal files exist. */
-export async function fetchPersonal(): Promise<PersonalMedia> {
+/** Asks the local server (or the local helper) which personal files exist, live. */
+async function fetchServerPersonal(): Promise<PersonalMedia> {
   const base = apiBase();
   const ctrl = new AbortController();
   const timeout = window.setTimeout(() => ctrl.abort(), 2500);
@@ -280,11 +280,44 @@ export async function fetchPersonal(): Promise<PersonalMedia> {
     const url = (v: unknown) => (typeof v === "string" && v ? new URL(v, base).href : undefined);
     return { logo: url(json.logo), photo: url(json.photo), video: url(json.video) };
   } catch {
-    // No helper running (e.g. GitHub Pages without `npm run serve`): no personal media.
+    // No helper running: the bundled manifest below covers this.
     return {};
   } finally {
     window.clearTimeout(timeout);
   }
+}
+
+/** The manifest staged into dist/ by `npm run build` (scripts/stage-personal.mjs). */
+async function fetchBundledPersonal(): Promise<PersonalMedia> {
+  const ctrl = new AbortController();
+  const timeout = window.setTimeout(() => ctrl.abort(), 2500);
+  try {
+    const res = await fetch(new URL("personal/manifest.json", location.href), {
+      cache: "no-store",
+      signal: ctrl.signal,
+    });
+    const json = (await res.json()) as Record<string, unknown>;
+    const url = (v: unknown) => (typeof v === "string" && v ? new URL(v, location.href).href : undefined);
+    return { logo: url(json.logo), photo: url(json.photo), video: url(json.video) };
+  } catch {
+    return {};
+  } finally {
+    window.clearTimeout(timeout);
+  }
+}
+
+/**
+ * Personal media from both sources: the manifest published with the build
+ * (works on GitHub Pages with no server at all) plus the local server's live
+ * scan (fresher when it runs; e.g. a video just re-encoded). Live wins.
+ */
+export async function fetchPersonal(): Promise<PersonalMedia> {
+  const [bundled, live] = await Promise.all([fetchBundledPersonal(), fetchServerPersonal()]);
+  return {
+    logo: live.logo ?? bundled.logo,
+    photo: live.photo ?? bundled.photo,
+    video: live.video ?? bundled.video,
+  };
 }
 
 // ---------------------------------------------------------------- mock data

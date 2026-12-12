@@ -1,6 +1,8 @@
 # Builds the dashboard and publishes dist/ to GitHub Pages on every push.
-# Personal media (public/personal/) is gitignored and never published; the
-# hosted page loads it, and VRAM, from the local server when that is running.
+# Personal media committed under public/personal/ is staged into dist/personal/
+# by the build (scripts/stage-personal.mjs) and served straight from Pages.
+# VRAM (and fresher media/settings) still comes from the local server when
+# that is running; without it the hosted page simply shows no VRAM.
 name: Deploy to GitHub Pages
 
 on:

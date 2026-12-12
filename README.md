@@ -200,8 +200,11 @@ Video modes:
 - **Off:** dashboard only.
 - **Framing:** which part of a wide video fills the screen (left / centre / right).
 
-`public/personal/` is gitignored. **Don't commit or publish logos, photos or videos you don't
-have the rights to.** Driver and team text live only in your local settings.
+Files in `public/personal/` are staged into the build (`dist/personal/` + a manifest) and
+**published to GitHub Pages**, so the deployed dashboard serves them with no local server.
+The local server, when running, still wins (fresher files). **Don't commit or publish logos,
+photos or videos you don't have the rights to.** Source `.mp4` files stay local; only the
+converted media is published. Driver and team text live only in your local settings.
 
 ### Hosting on GitHub Pages
 
@@ -215,7 +218,8 @@ Every push to `master`/`main` builds and publishes the dashboard to GitHub Pages
 | | CAM → `http://localhost:5175` | CAM → GitHub Pages URL |
 | --- | --- | --- |
 | CPU, GPU, RAM, liquid (from CAM) | yes | yes, no server needed |
-| VRAM, logo, photo, video | yes | only while the local server runs |
+| Logo, photo, video (published with the build) | yes | yes, served from Pages |
+| VRAM | yes | only while the local server runs |
 | Settings shared between browsers | yes | only while the local server runs |
 | Reloads itself after a rebuild | yes | no (refresh in CAM) |
 

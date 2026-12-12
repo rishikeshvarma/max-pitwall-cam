@@ -30,7 +30,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build",
+    "build": "tsc && vite build && node scripts/stage-personal.mjs",
     "start": "npm run build && node server/server.mjs",
     "serve": "node server/server.mjs",
     "video": "node scripts/make-lcd-video.mjs",

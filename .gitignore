@@ -7,8 +7,11 @@ Thumbs.db
 # Local tooling for Claude Code
 .claude/
 
-# Personal images and videos for local use only: never commit them.
-public/personal/
+# Personal images and videos. These are published: `npm run build` stages them
+# into dist/personal/ and GitHub Pages serves them, so the deployed dashboard
+# needs no local server for media. Only commit files you have the rights to.
+# The original clip stays local; only the converted webm is published.
+public/personal/*.mp4
 # Saved dashboard settings (contains your driver/team text).
 settings.local.json
 settings.local.json.tmp
