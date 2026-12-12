@@ -788,8 +788,9 @@ export class Dashboard {
     const smallSize = clamp((CENTRE_W - 60) / (Math.max(1, small.length) * 0.62), SMALL_SIZE, 84);
     fitText(els.v, main, bigSize, 72, CENTRE_W);
     fitText(els.vs, main, bigSize, 79, CENTRE_W);
-    // Date sits a little right of centre, lifted clear of the time.
-    fitText(els.date, small, smallSize, -64, CENTRE_W - 40);
+    // Date sits a little right of centre, just clear of both the metrics
+    // above and the time below.
+    fitText(els.date, small, smallSize, -46, CENTRE_W - 40);
   }
 
   private renderVram(): void {
@@ -992,7 +993,7 @@ function buildSvg(id: (s: string) => string, carNumber: string): string {
     </g>
     ${title("driver")}
     <g class="slide title" data-slide="time">
-      <text class="t1" data-text="time-date" x="16" y="-64"></text>
+      <text class="t1" data-text="time-date" x="16" y="-46"></text>
       <text class="t2s" data-text="time-vs" x="9" y="79"></text>
       <text class="t2" data-text="time-v" x="0" y="72"></text>
     </g>
